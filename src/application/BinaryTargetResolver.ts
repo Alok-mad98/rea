@@ -164,13 +164,17 @@ export const parseBinaryTarget = async (
   }
   const cwd = options.cwd ?? process.cwd();
   const candidate = absoluteCallerPath(admitted.data, { cwd });
-  let stage: TargetFilesystemStage = "resolve";
+  let stage: TargetFilesystemStage = {
+    kind: "resolve",
+    input: admitted.data,
+    platform: HOST_PLATFORM.platform,
+  };
   const resolve = async (): Promise<TargetResolution> => {
     throwIfTargetResolutionCancelled(signal);
     await access(candidate, constants.R_OK);
     throwIfTargetResolutionCancelled(signal);
     const canonical = await realpath(candidate);
-    stage = "read";
+    stage = { kind: "read" };
     const sourcePath =
       HOST_PLATFORM.platform === "win32" ? candidate : canonical;
     throwIfTargetResolutionCancelled(signal);

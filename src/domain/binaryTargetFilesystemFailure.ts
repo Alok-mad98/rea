@@ -1,13 +1,19 @@
 import type { AnalysisErrorOptions } from "./analysisErrorBase.js";
 import { BinaryTargetError } from "./configurationErrors.js";
 
-export type TargetFilesystemStage = "resolve" | "read";
+export type TargetFilesystemStage =
+  | {
+      readonly kind: "resolve";
+      readonly input: string;
+      readonly platform: NodeJS.Platform;
+    }
+  | { readonly kind: "read" };
 
 export const classifyBinaryTargetFilesystemFailure = (
   path: string,
   cause: unknown,
 ): BinaryTargetError | undefined =>
-  classifyTargetFilesystemFailure(path, cause, "read");
+  classifyTargetFilesystemFailure(path, cause, { kind: "read" });
 
 export const classifyBusyTargetRead = (
   path: string,
@@ -28,7 +34,7 @@ export const classifyTargetFilesystemFailure = (
   stage: TargetFilesystemStage,
 ): BinaryTargetError | undefined => {
   const busy =
-    stage === "read" ? classifyBusyTargetRead(path, cause) : undefined;
+    stage.kind === "read" ? classifyBusyTargetRead(path, cause) : undefined;
   if (busy !== undefined) return busy;
   if (!(cause instanceof Error)) return undefined;
   const code = filesystemErrorCode(cause);
@@ -37,8 +43,22 @@ export const classifyTargetFilesystemFailure = (
     : new BinaryTargetError(
         path,
         targetFailureReason(code, cause.message, stage),
-        { cause },
+        { cause, ...targetPathRecovery(code, stage) },
       );
+};
+
+const targetPathRecovery = (code: string, stage: TargetFilesystemStage) => {
+  if (
+    stage.kind !== "resolve" ||
+    stage.platform !== "win32" ||
+    (code !== "ENOENT" && code !== "ENOTDIR") ||
+    !/^\/[A-Za-z]\/[^\\]+$/u.test(stage.input)
+  )
+    return {};
+  const qualified = `${stage.input[1]!.toUpperCase()}:${stage.input.slice(2)}`;
+  return {
+    remediationAction: `Windows treats ${JSON.stringify(stage.input)} as relative to the current drive root. If you meant a Git Bash drive path, retry with ${JSON.stringify(qualified)}. Otherwise check the selected path.`,
+  };
 };
 
 const filesystemErrorCode = (cause: Error): string | undefined => {
@@ -63,7 +83,7 @@ const targetFailureReason = (
     case "ENOTFILE":
       return "target is not a regular file";
     case "ELOOP":
-      return stage === "resolve"
+      return stage.kind === "resolve"
         ? `target path could not be resolved: too many symbolic links or a symbolic link loop: ${detail}`
         : `target changed while being opened: ${detail}`;
     default:

@@ -1136,6 +1136,34 @@ const expectAppProgram = async (
 };
 
 describe("binary target I/O: filesystem and app bundle target resolution", () => {
+  it.skipIf(process.platform !== "win32")(
+    "suggests a drive-qualified retry without redirecting a missing Git Bash path",
+    async () => {
+      const directory = await createTestTempDirectory("rea-target-");
+      const path = join(directory, "sample file.hop");
+      await writeFile(path, "database");
+      const qualified = path.replaceAll("\\", "/");
+      const input = `/${qualified[0]!.toLowerCase()}${qualified.slice(2)}`;
+      const candidate = `${path.slice(0, 2)}${input.replaceAll("/", "\\")}`;
+      const result = await parseBinaryTarget(input, { cwd: directory });
+      if (result.ok) throw new Error("Unexpected target redirection");
+      expect(projectAnalysisError(result.error)).toMatchObject({
+        code: "target_unavailable",
+        details: { path: candidate },
+        remediation: { action: expect.stringContaining(qualified) },
+      });
+      const native = await parseBinaryTarget(candidate);
+      if (native.ok) throw new Error("Unexpected native target");
+      expect(
+        projectAnalysisError(native.error).remediation.action,
+      ).not.toContain(qualified);
+      expect(await parseBinaryTarget(qualified)).toMatchObject({
+        ok: true,
+        value: { path, kind: "database" },
+      });
+    },
+  );
+
   it("resolves a relative Hopper database and distinguishes rejected path types", async () => {
     const directory = await createTestTempDirectory("rea-target-");
     await writeFile(join(directory, "sample.hop"), "database");
